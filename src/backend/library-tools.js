@@ -84,7 +84,9 @@ export function createLibraryTools({ origin, client, fetch: fetchRequest, fs, pa
         const root = (await fs.roots()).find((entry) => entry.id === 'downloads' && entry.mode === 'writable');
         if (!root) throw new Error('「下载」文件夹不可写入，请检查 Dopame 文件权限。');
 
-        const date = new Date().toISOString().slice(0, 10);
+        const now = new Date();
+        const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
+            String(now.getDate()).padStart(2, '0')].join('-');
         const safeLibrary = Array.from(libraryName.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim())
             .slice(0, 50).join('') || 'Media';
         const stem = 'Jellyfin-' + safeLibrary + '-' + date;

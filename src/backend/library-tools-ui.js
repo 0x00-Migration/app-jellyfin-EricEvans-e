@@ -99,6 +99,15 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         return { field, select };
     }
 
+    function focusDrawerButton() {
+        const standard = document.querySelector('.mainDrawerButton');
+        if (standard?.isConnected && standard.getBoundingClientRect().width > 0) {
+            standard.focus();
+            return;
+        }
+        document.querySelector('.MuiAppBar-root [aria-label="打开菜单"]')?.focus();
+    }
+
     function makeDialog(title, description) {
         const dialog = node('dialog', 'dopame-library-tools-dialog');
         dialog.setAttribute('aria-label', title);
@@ -127,9 +136,9 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         });
         dialog.addEventListener('close', () => {
             dialog.remove();
-            document.querySelector('.mainDrawerButton')?.focus();
+            focusDrawerButton();
         });
-        const drawer = document.querySelector('.mainDrawer');
+        const drawer = document.querySelector('.mainDrawer') || document.querySelector('.MuiDrawer-paper');
         const colorSource = drawer || document.body;
         const style = windowObject.getComputedStyle(colorSource);
         const background = style.backgroundColor.match(/\d+/g)?.slice(0, 3).map(Number) || [28, 28, 28];
