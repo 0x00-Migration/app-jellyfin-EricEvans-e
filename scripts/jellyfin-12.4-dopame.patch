@@ -1,0 +1,136 @@
+--- a/src/Jellyfin.LiveTv/IO/EncodedRecorder.cs
++++ b/src/Jellyfin.LiveTv/IO/EncodedRecorder.cs
+@@ -7,6 +7,7 @@
+ using System.Diagnostics;
+ using System.Globalization;
+ using System.IO;
++using System.Linq;
+ using System.Text;
+ using System.Text.Json;
+ using System.Threading;
+@@ -20,6 +21,7 @@
+ using MediaBrowser.Controller.Library;
+ using MediaBrowser.Controller.MediaEncoding;
+ using MediaBrowser.Model.Dto;
++using MediaBrowser.Model.Entities;
+ using MediaBrowser.Model.IO;
+ using Microsoft.Extensions.Logging;
+ 
+@@ -55,7 +57,10 @@
+ 
+         public string GetOutputPath(MediaSourceInfo mediaSource, string targetFile)
+         {
+-            return Path.ChangeExtension(targetFile, ".ts");
++            var audio = mediaSource.MediaStreams.FirstOrDefault(stream => stream.Type == MediaStreamType.Audio);
++            var supportsMp4 = string.Equals(mediaSource.VideoStream?.Codec, "h264", StringComparison.OrdinalIgnoreCase)
++                && string.Equals(audio?.Codec, "aac", StringComparison.OrdinalIgnoreCase);
++            return Path.ChangeExtension(targetFile, supportsMp4 ? ".mp4" : ".ts");
+         }
+ 
+         public async Task Record(IDirectStreamProvider directStreamProvider, MediaSourceInfo mediaSource, string targetFile, TimeSpan duration, Action onStarted, CancellationToken cancellationToken)
+@@ -178,11 +183,10 @@
+ 
+             var subtitleArgs = CopySubtitles ? " -codec:s copy" : " -sn";
+ 
+-            // var outputParam = string.Equals(Path.GetExtension(targetFile), ".mp4", StringComparison.OrdinalIgnoreCase) ?
+-            //    " -f mp4 -movflags frag_keyframe+empty_moov" :
+-            //    string.Empty;
+-
+-            var outputParam = string.Empty;
++            var isMp4 = string.Equals(Path.GetExtension(targetFile), ".mp4", StringComparison.OrdinalIgnoreCase);
++            var outputParam = isMp4
++                ? " -map 0:v:0 -map 0:a:0 -f mp4 -movflags +faststart"
++                : string.Empty;
+ 
+             var threads = EncodingHelper.GetNumberOfThreads(null, _serverConfigurationManager.GetEncodingOptions(), null);
+             var commandLineArgs = string.Format(
+--- a/Emby.Server.Implementations/Updates/InstallationManager.cs
++++ b/Emby.Server.Implementations/Updates/InstallationManager.cs
+@@ -37,6 +37,12 @@
+         // HttpClient timeout; this covers reading the package body, which can be large and slow.
+         private static readonly TimeSpan PackageDownloadTimeout = TimeSpan.FromMinutes(10);
+ 
++        private const string StableManifestUrl = "https://repo.jellyfin.org/files/plugin/manifest.json";
++        private const string PlaybackReportingZip = "playback-reporting_19.0.0.0.zip";
++        private const string PlaybackReportingChecksum = "d7b71b4e82c0cfa61c52eb333e19f179";
++        private static readonly Guid PlaybackReportingId = new("5c534381-91a3-43cb-907a-35aa02eb9d2c");
++        private static readonly string BundledPluginDir = Path.Combine(AppContext.BaseDirectory, "dopame-plugins");
++
+         /// <summary>
+         /// The logger.
+         /// </summary>
+@@ -105,8 +111,7 @@
+         {
+             try
+             {
+-                PackageInfo[]? packages = await _httpClientFactory.CreateClient(NamedClient.Default)
+-                        .GetFromJsonAsync<PackageInfo[]>(new Uri(manifest), _jsonSerializerOptions, cancellationToken).ConfigureAwait(false);
++                var packages = await ReadRepositoryManifest(manifest, cancellationToken).ConfigureAwait(false);
+ 
+                 if (packages is null)
+                 {
+@@ -171,6 +176,35 @@
+                 _logger.LogError(ex, "An error occurred while accessing the plugin manifest: {Manifest}", manifest);
+                 return Array.Empty<PackageInfo>();
+             }
++        }
++
++        private async Task<PackageInfo[]?> ReadRepositoryManifest(string manifest, CancellationToken cancellationToken)
++        {
++            var client = _httpClientFactory.CreateClient(NamedClient.Default);
++            var uri = new Uri(manifest);
++            if (!string.Equals(manifest, StableManifestUrl, StringComparison.OrdinalIgnoreCase))
++            {
++                return await client.GetFromJsonAsync<PackageInfo[]>(uri, _jsonSerializerOptions, cancellationToken).ConfigureAwait(false);
++            }
++
++            using var onlineTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
++            onlineTimeout.CancelAfter(TimeSpan.FromSeconds(4));
++            try
++            {
++                var packages = await client.GetFromJsonAsync<PackageInfo[]>(uri, _jsonSerializerOptions, onlineTimeout.Token).ConfigureAwait(false);
++                if (packages is { Length: > 0 })
++                {
++                    return packages;
++                }
++            }
++            catch (Exception ex) when (!cancellationToken.IsCancellationRequested
++                && ex is HttpRequestException or IOException or JsonException or OperationCanceledException)
++            {
++                _logger.LogDebug(ex, "Official repository unavailable; using the packaged Jellyfin plugin catalog");
++            }
++
++            using var bundled = File.OpenRead(Path.Combine(BundledPluginDir, "manifest.json"));
++            return await JsonSerializer.DeserializeAsync<PackageInfo[]>(bundled, _jsonSerializerOptions, cancellationToken).ConfigureAwait(false);
+         }
+ 
+         /// <inheritdoc />
+@@ -560,13 +594,21 @@
+             {
+                 try
+                 {
+-                    using var response = await _httpClientFactory.CreateClient(NamedClient.Default)
+-                        .GetAsync(new Uri(package.SourceUrl), HttpCompletionOption.ResponseHeadersRead, downloadToken).ConfigureAwait(false);
+-                    response.EnsureSuccessStatusCode();
+-
+-                    // The package is read twice, for the checksum and for the extraction, so it has
+-                    // to be buffered: the response stream is not seekable.
+-                    await response.Content.CopyToAsync(buffer, downloadToken).ConfigureAwait(false);
++                    var bundledZip = Path.Combine(BundledPluginDir, PlaybackReportingZip);
++                    if (package.Id == PlaybackReportingId
++                        && string.Equals(package.Checksum, PlaybackReportingChecksum, StringComparison.OrdinalIgnoreCase)
++                        && File.Exists(bundledZip))
++                    {
++                        using var bundled = File.OpenRead(bundledZip);
++                        await bundled.CopyToAsync(buffer, downloadToken).ConfigureAwait(false);
++                    }
++                    else
++                    {
++                        using var response = await _httpClientFactory.CreateClient(NamedClient.Default)
++                            .GetAsync(new Uri(package.SourceUrl), HttpCompletionOption.ResponseHeadersRead, downloadToken).ConfigureAwait(false);
++                        response.EnsureSuccessStatusCode();
++                        await response.Content.CopyToAsync(buffer, downloadToken).ConfigureAwait(false);
++                    }
+                 }
+                 catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                 {

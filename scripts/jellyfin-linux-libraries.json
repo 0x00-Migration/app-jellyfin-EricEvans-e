@@ -1,0 +1,15 @@
+[
+    ["pool/main/g/glibc/libc6_2.35-0ubuntu3.18_amd64.deb", "cbed4dfa159019c759edae73ece1af67817e163686ad8925a26c90849ba1660a", ["ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1", "libpthread.so.0", "libmvec.so.1", "libresolv.so.2"]],
+    ["pool/main/i/icu/libicu70_70.1-2ubuntu1.2_amd64.deb", "32669b090f1451b81f79b41995889f9c8e4594debacb081e2f08d6b0d01357c0", ["libicuuc.so.70", "libicui18n.so.70", "libicudata.so.70"]],
+    ["pool/main/g/gcc-12/libstdc++6_12.3.0-1ubuntu1~22.04.3_amd64.deb", "29ef3d289b272704b75141906c8f683db0f2bdb0942061366691333bfb289bdc", ["libstdc++.so.6"]],
+    ["pool/main/g/gcc-12/libgcc-s1_12.3.0-1ubuntu1~22.04.3_amd64.deb", "d383e642d83263147f7b4b69fb92cf1036e5246c6be3accf10b77f986684589a", ["libgcc_s.so.1"]],
+    ["pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.3_amd64.deb", "7f9253b7e0976f0526fc21346c73ee006e185a7b2f2f865048ea78a2af55bc8d", []],
+    ["pool/main/o/openssl/libssl3_3.0.2-0ubuntu1.31_amd64.deb", "b8ace115e360edf9e1da646a5a3c8f5fa8f721b9db613081a81634039b7a868e", ["libssl.so.3", "libcrypto.so.3"]],
+    ["pool/main/z/zlib/zlib1g_1.2.11.dfsg-2ubuntu9.2_amd64.deb", "9dc17e51a1be2d9ed63b7b84ef0e4e29c5abe6f1bc62cb03e7181483cce8a2f2", ["libz.so.1"]],
+    ["pool/main/f/fontconfig/libfontconfig1_2.13.1-4.2ubuntu5_amd64.deb", "6be0c141aed23d9eb801658d248fd667bea2b8a9ccab4db7b596a69ffe3393fd", ["libfontconfig.so.1"]],
+    ["pool/main/f/freetype/libfreetype6_2.11.1+dfsg-1ubuntu0.4_amd64.deb", "3728210ef44a7a51b3824d5c499f6fbd428584a42a65aee15794a4264c8c173a", ["libfreetype.so.6"]],
+    ["pool/main/libp/libpng1.6/libpng16-16_1.6.37-3ubuntu0.7_amd64.deb", "f0e18c46205e6b1bf9eb20ed97037c128f03cf27c1ff818f442a9cc173f8a002", ["libpng16.so.16"]],
+    ["pool/main/b/brotli/libbrotli1_1.0.9-2ubuntu0.1_amd64.deb", "908295e77a65219a62114c3c79690a3c99712274d1317c3ba47ffa2f8ea52ca5", ["libbrotlidec.so.1", "libbrotlicommon.so.1"]],
+    ["pool/main/e/expat/libexpat1_2.4.7-1ubuntu0.13_amd64.deb", "d1ff8a6d63509e4e9a07dd6f6942cc27ae11e1eff78bb157fdf3c4ed883d6848", ["libexpat.so.1"]],
+    ["pool/main/u/util-linux/libuuid1_2.37.2-4ubuntu3.6_amd64.deb", "97eaa1090c2e7ddaad55d58f9d0d7907d64b70f89228405d68a7ce7d56a89d67", ["libuuid.so.1"]]
+]
