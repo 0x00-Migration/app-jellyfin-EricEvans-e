@@ -28,13 +28,36 @@ test('loads Dopame styles and input selection before the upstream client', async
     assert.equal(typeof windowObject.dopameDownloadMedia, 'function');
     const stylesheet = await fetch(origin + '/web/dopame-compat.css');
     assert.match(stylesheet.headers.get('content-type'), /^text\/css/);
-    assert.match(await stylesheet.text(), /\.backgroundContainer/);
+    const stylesheetText = await stylesheet.text();
+    assert.match(stylesheetText, /\.backgroundContainer/);
+    assert.match(stylesheetText, /\.dopame-library-tools-dialog/);
     const script = await fetch(origin + '/web/dopame-compat.js');
     assert.match(script.headers.get('content-type'), /javascript/);
     assert.match(await script.text(), /setSelectionRange/);
     assert.equal(await (await fetch(origin + '/System/Info/Public')).text(), html);
 });
 
+test('injects both library tools into the Jellyfin page', async (t) => {
+    const html = '<!doctype html><html><head></head><body></body></html>';
+    const upstream = createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/html', 'content-length': Buffer.byteLength(html) });
+        res.end(html);
+    }).listen(0, '127.0.0.1');
+    t.after(() => upstream.close());
+    await once(upstream, 'listening');
+    const proxy = createProxy({ hostname: '127.0.0.1', port: upstream.address().port }).listen(0, '127.0.0.1');
+    t.after(() => proxy.close());
+    await once(proxy, 'listening');
+
+    const document = await (await fetch('http://127.0.0.1:' + proxy.address().port + '/web/index.html')).text();
+    const module = [...document.matchAll(new RegExp('<script type="module">([^]*?)</script>', 'g'))][1][1];
+    assert.ok(module.startsWith("import { fs } from 'acde:fs';"));
+    assert.match(module, /dopameInstallLibraryTools/);
+    const script = await (await fetch('http://127.0.0.1:' + proxy.address().port + '/web/dopame-compat.js')).text();
+    assert.match(script, /watch-time/);
+    assert.match(script, /library-export/);
+    new Function(script);
+});
 test('keeps the setup completion navigation explicit in the Dopame window', async (t) => {
     const upstream = createServer((req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript' });

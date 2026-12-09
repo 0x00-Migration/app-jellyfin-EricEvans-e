@@ -4,15 +4,22 @@ import { compatibilityStyles, installMouseSelection } from './web-compat.js';
 import { installJellyfinActions } from './actions.js';
 import { installFullscreenButton } from './fullscreen.js';
 import { createMediaDownloader, installJellyfinDownloads } from './downloads.js';
+import { createLibraryTools } from './library-tools.js';
+import { installJellyfinLibraryTools } from './library-tools-ui.js';
 
 const compatibilityPath = '/web/dopame-compat';
-const compatibilityScript = `(${installMouseSelection.toString()})();`;
+const compatibilityScript = `(${installMouseSelection.toString()})();
+window.dopameInstallLibraryTools = (fs) => {
+    delete window.dopameInstallLibraryTools;
+    (${installJellyfinLibraryTools.toString()})(document, window, fs, (${createLibraryTools.toString()}));
+};`;
 const actionsScript = `import { actions } from 'acde:actions';
 import { window as dopameWindow } from 'acde:window';
 (${installJellyfinActions.toString()})(actions);
 if (!document.fullscreenEnabled) (${installFullscreenButton.toString()})(document, dopameWindow);`;
 const downloadScript = `import { fs } from 'acde:fs';
-(${installJellyfinDownloads.toString()})(document, window, fs, (${createMediaDownloader.toString()}));`;
+(${installJellyfinDownloads.toString()})(document, window, fs, (${createMediaDownloader.toString()}));
+window.dopameInstallLibraryTools?.(fs);`;
 const compatibilityTags = `<link rel="stylesheet" href="${compatibilityPath}.css"><script src="${compatibilityPath}.js"></script><script type="module">${actionsScript}</script><script type="module">${downloadScript}</script>`;
 // Changing the document URL forces a reload after the wizard saves its completion flag.
 const setupFinishScript = '/web/finish.82e044aca6e27ae7f374.chunk.js';
