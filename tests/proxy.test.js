@@ -31,6 +31,10 @@ test('loads Dopame styles and input selection before the upstream client', async
     const stylesheetText = await stylesheet.text();
     assert.match(stylesheetText, /\.backgroundContainer/);
     assert.match(stylesheetText, /\.dopame-library-tools-dialog/);
+    assert.match(stylesheetText, /\.folderAccess input\.emby-checkbox\s*\{[^}]*opacity:\s*1/);
+    assert.match(stylesheetText, /input\.emby-checkbox\.chkEnableAllFolders\s*,/);
+    assert.match(stylesheetText, /\.folderAccess \.checkboxOutline\s*\{[^}]*pointer-events:\s*none/);
+    assert.match(stylesheetText, /input\.chkEnableAllFolders ~ \.checkboxOutline/);
     const script = await fetch(origin + '/web/dopame-compat.js');
     assert.match(script.headers.get('content-type'), /javascript/);
     assert.match(await script.text(), /setSelectionRange/);

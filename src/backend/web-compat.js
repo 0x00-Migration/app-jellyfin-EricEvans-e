@@ -22,6 +22,23 @@ export const compatibilityStyles = `
 .wizardStartForm > p { text-align: start; }
 .selectContainer .selectArrowContainer { display: none; }
 
+/* Put the native control over Jellyfin's painted box so Dopame exposes its checked state. */
+.userLibraryAccessForm input.emby-checkbox,
+input.emby-checkbox.chkEnableAllFolders,
+.folderAccess input.emby-checkbox {
+    inset: 3px auto auto 0;
+    width: 1.85em;
+    height: 1.85em;
+    opacity: 1;
+    z-index: 1;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+}
+.userLibraryAccessForm .checkboxOutline,
+label.emby-checkbox-label > input.chkEnableAllFolders ~ .checkboxOutline,
+.folderAccess .checkboxOutline { pointer-events: none; }
+
 /* Custom subtitles can overlap the bottom controls. Leave those controls clickable. */
 .videoSubtitles, .videoSubtitles * { pointer-events: none; }
 
