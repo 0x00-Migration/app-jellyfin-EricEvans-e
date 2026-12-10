@@ -5,6 +5,10 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         pickerDescription: '选择一部能在可用时间内看完的未看电影。',
         export: '导出媒体库',
         exportDescription: '将当前账号可见的电影信息保存为 CSV。',
+        overview: '媒体库概览',
+        overviewDescription: '查看当前账号可访问的电影数量、观看情况与片源构成。',
+        duplicates: '查找重复影片',
+        duplicatesDescription: '查看可能重复的影片记录，并打开原版详情核对。',
         toolHeading: 'Dopame 功能',
         close: '关闭',
         library: '电影媒体库',
@@ -24,6 +28,29 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         exporting: '正在读取媒体库并导出 CSV…',
         exportProgress: '已读取 {count} 部影片，正在写入 CSV…',
         exported: '已导出 {count} 部影片到「下载」：{filename}',
+        summarizeButton: '生成媒体库概览',
+        duplicateButton: '检查重复影片',
+        checkedMovies: '已检查 {count} 部影片…',
+        movieCount: '影片数量',
+        summaryReady: '已统计 {count} 部影片。',
+        watchStatus: '观看状态',
+        watchedCount: '已看 {count} 部',
+        unwatchedCount: '未看 {count} 部',
+        totalRuntime: '片库总时长',
+        runtimeDetail: '基于 {count} 部时长已知的影片',
+        decades: '上映年代',
+        videoCodecs: '视频编码',
+        audioCodecs: '音频编码',
+        unknown: '未标注',
+        hourUnit: '{hours} 小时',
+        minuteUnit: '{minutes} 分钟',
+        secondUnit: '{seconds} 秒',
+        duplicateGroups: '找到 {count} 组重复候选',
+        noDuplicates: '没有发现重复候选影片。',
+        providerMatch: '外部影片 ID 一致',
+        titleMatch: '片名和年份相同 · 请人工核对',
+        providerSources: '匹配标识：{providers}',
+        openDuplicateMovie: '打开影片详情：{title}，{details}',
         noLibraries: '当前账号没有可用的电影媒体库。',
         name: '片名',
         type: '类型',
@@ -41,6 +68,10 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         pickerDescription: 'Find an unwatched movie that fits the time you have.',
         export: 'Export movie library',
         exportDescription: 'Save movie details visible to your account as CSV.',
+        overview: 'Library overview',
+        overviewDescription: 'Review visible movie counts, watch status, and media formats.',
+        duplicates: 'Find duplicate movies',
+        duplicatesDescription: 'Review possible duplicate entries and open their Jellyfin details.',
         toolHeading: 'Dopame tools',
         close: 'Close',
         library: 'Movie library',
@@ -60,6 +91,29 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         exporting: 'Reading the library and exporting CSV…',
         exportProgress: 'Read {count} movies. Writing CSV…',
         exported: 'Exported {count} movies to Downloads: {filename}',
+        summarizeButton: 'Build library overview',
+        duplicateButton: 'Check for duplicates',
+        checkedMovies: 'Checked {count} movies…',
+        movieCount: 'Movies',
+        summaryReady: 'Summarized {count} movies.',
+        watchStatus: 'Watch status',
+        watchedCount: '{count} watched',
+        unwatchedCount: '{count} unwatched',
+        totalRuntime: 'Total runtime',
+        runtimeDetail: 'Based on {count} movies with a known runtime',
+        decades: 'Release decades',
+        videoCodecs: 'Video codecs',
+        audioCodecs: 'Audio codecs',
+        unknown: 'Unspecified',
+        hourUnit: '{hours} hr',
+        minuteUnit: '{minutes} min',
+        secondUnit: '{seconds} sec',
+        duplicateGroups: 'Found {count} possible duplicate groups',
+        noDuplicates: 'No possible duplicate entries found.',
+        providerMatch: 'Matching external movie IDs',
+        titleMatch: 'Same title and year · review manually',
+        providerSources: 'Matching IDs: {providers}',
+        openDuplicateMovie: 'Open movie details: {title}, {details}',
         noLibraries: 'This account has no accessible movie libraries.',
         name: 'Title',
         type: 'Type',
@@ -169,6 +223,62 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
 
     function runtimeMinutes(item) {
         return Math.ceil(item.RunTimeTicks / 600_000_000);
+    }
+
+    function reviewDialog(title, description, action, review) {
+        const dialog = makeDialog(words(title), words(description));
+        dialog.classList.add('dopame-tool-review');
+        const content = node('div', 'dopame-library-tools-content');
+        const { field, select } = makeSelect(words('library'));
+        const button = node('button', 'emby-button raised dopame-tool-primary', words(action));
+        button.type = 'button';
+        button.disabled = true;
+        content.append(field, button);
+        const status = addStatus(content);
+        const results = node('div', 'dopame-tool-review-results');
+        content.append(results);
+        dialog.append(content);
+
+        select.addEventListener('change', () => {
+            results.replaceChildren();
+            status.textContent = '';
+        });
+        button.addEventListener('click', async () => {
+            results.replaceChildren();
+            button.disabled = true;
+            select.disabled = true;
+            status.textContent = words('checkedMovies', { count: 0 });
+            const api = tools();
+            const libraryId = select.value;
+            async function* pages(fields) {
+                let count = 0;
+                for await (const page of api.itemPages(libraryId, { fields })) {
+                    if (!dialog.open) return;
+                    count += page.length;
+                    status.textContent = words('checkedMovies', { count });
+                    yield page;
+                }
+            }
+            try {
+                await review({ api, pages, results, status, dialog });
+            } catch (error) {
+                if (dialog.open) status.textContent = words('failed', { reason: error.message });
+            } finally {
+                button.disabled = false;
+                select.disabled = false;
+            }
+        });
+
+        status.textContent = words('loadingLibraries');
+        void tools().getLibraries().then((libraries) => {
+            if (!dialog.open) return;
+            fillLibraries(select, libraries);
+            status.textContent = libraries.length ? '' : words('noLibraries');
+            button.disabled = !libraries.length;
+        }).catch((error) => {
+            if (dialog.open) status.textContent = words('failed', { reason: error.message });
+        });
+        select.focus();
     }
 
     function showPicker() {
@@ -376,6 +486,124 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
         select.focus();
     }
 
+    function showOverview() {
+        reviewDialog('overview', 'overviewDescription', 'summarizeButton', async ({ api, pages, results, status, dialog }) => {
+            const summary = await api.summarizeMovies(pages());
+            if (!dialog.open) return;
+            const number = new Intl.NumberFormat(chinese() ? 'zh-CN' : 'en-US');
+            const seconds = Math.round(summary.runtimeTicks / 10_000_000);
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const remainder = seconds % 60;
+            const runtime = [
+                hours ? words('hourUnit', { hours: number.format(hours) }) : '',
+                minutes ? words('minuteUnit', { minutes: number.format(minutes) }) : '',
+                remainder || !seconds ? words('secondUnit', { seconds: number.format(remainder) }) : '',
+            ].filter(Boolean).join(' ');
+
+            const cards = node('dl', 'dopame-tool-stat-grid');
+            for (const [title, value, detail] of [
+                [words('movieCount'), number.format(summary.total)],
+                [words('totalRuntime'), summary.runtimeKnown ? runtime : words('unknown'),
+                    words('runtimeDetail', { count: number.format(summary.runtimeKnown) })],
+                [words('watchStatus'), words('watchedCount', { count: number.format(summary.watched) }),
+                    words('unwatchedCount', { count: number.format(summary.unwatched) })],
+            ]) {
+                const card = node('div', 'dopame-tool-stat-card');
+                const description = node('dd', 'dopame-tool-stat-description');
+                description.append(node('strong', 'dopame-tool-stat-value', value));
+                if (detail) description.append(node('span', 'dopame-tool-stat-detail', detail));
+                card.append(node('dt', 'dopame-tool-stat-label', title), description);
+                cards.append(card);
+            }
+
+            const breakdowns = node('div', 'dopame-tool-breakdown-grid');
+            for (const [title, entries, formatLabel] of [
+                [words('decades'), summary.decades, (decade) => decade + (chinese() ? ' 年代' : 's')],
+                [words('videoCodecs'), summary.video, (codec) => codec.toUpperCase()],
+                [words('audioCodecs'), summary.audio, (codec) => codec.toUpperCase()],
+            ]) {
+                const section = node('section', 'dopame-tool-breakdown');
+                section.append(node('h3', '', title));
+                const list = node('ul', 'dopame-tool-bar-list');
+                const maximum = entries.reduce((max, [, count]) => Math.max(max, count), 1);
+                for (const [key, count] of entries) {
+                    const row = node('li', 'dopame-tool-bar-row');
+                    const track = node('span', 'dopame-tool-bar-track');
+                    track.setAttribute('aria-hidden', 'true');
+                    const bar = node('span', 'dopame-tool-bar-value');
+                    bar.style.width = Math.round(count / maximum * 100) + '%';
+                    track.append(bar);
+                    row.append(node('span', 'dopame-tool-bar-label', key === null ? words('unknown') : formatLabel(key)),
+                        track, node('span', 'dopame-tool-bar-count', number.format(count)));
+                    list.append(row);
+                }
+                section.append(entries.length ? list : node('p', 'dopame-tool-muted', '—'));
+                breakdowns.append(section);
+            }
+            results.append(cards, breakdowns);
+            status.textContent = words('summaryReady', { count: number.format(summary.total) });
+        });
+    }
+
+    function showDuplicateFinder() {
+        reviewDialog('duplicates', 'duplicatesDescription', 'duplicateButton', async ({ api, pages, results, status, dialog }) => {
+            const groups = await api.findDuplicateMovies(pages('ProviderIds,Path'));
+            if (!dialog.open) return;
+            const client = windowObject.ApiClient;
+            status.textContent = groups.length ? words('duplicateGroups', { count: groups.length }) : words('noDuplicates');
+
+            for (const group of groups) {
+                const section = node('article', 'dopame-tool-duplicate-group');
+                const heading = node('header', 'dopame-tool-duplicate-heading');
+                heading.append(node('h3', '', words(group.type === 'provider' ? 'providerMatch' : 'titleMatch')));
+                if (group.providers.length) {
+                    heading.append(node('span', 'dopame-tool-duplicate-sources', words('providerSources', {
+                        providers: group.providers.map((provider) => provider.toUpperCase()).join(' · '),
+                    })));
+                }
+                section.append(heading);
+                for (const movie of group.items) {
+                    const destination = '#/details?id=' + encodeURIComponent(movie.Id)
+                        + '&serverId=' + encodeURIComponent(client.serverId());
+                    const link = node('a', 'dopame-tool-duplicate-item');
+                    link.href = '/web/index.html?dopameTool=duplicate-review' + destination;
+                    const title = movie.Name || words('unknown');
+                    const filename = movie.Path?.split(/[\\/]/).at(-1);
+                    const metadata = [movie.ProductionYear || words('unknown'), filename].filter(Boolean).join(' · ');
+                    link.setAttribute('aria-label', words('openDuplicateMovie', { title, details: metadata }));
+                    link.addEventListener('click', (event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        dialog.close();
+                        windowObject.location.assign(link.href);
+                    });
+                    const artwork = node('span', 'dopame-tool-duplicate-artwork');
+                    artwork.setAttribute('aria-hidden', 'true');
+                    artwork.append(node('span', 'material-icons', 'movie'));
+                    if (movie.ImageTags?.Primary) {
+                        const poster = node('img');
+                        poster.alt = '';
+                        poster.loading = 'lazy';
+                        poster.decoding = 'async';
+                        poster.src = client.getImageUrl(movie.Id, {
+                            type: 'Primary', tag: movie.ImageTags.Primary, maxWidth: 240,
+                        });
+                        poster.addEventListener('error', () => poster.remove(), { once: true });
+                        artwork.append(poster);
+                    }
+                    const details = node('span', 'dopame-tool-duplicate-details');
+                    details.append(node('strong', '', title), node('span', '', metadata));
+                    const chevron = node('span', 'dopame-tool-duplicate-open', '›');
+                    chevron.setAttribute('aria-hidden', 'true');
+                    link.append(artwork, details, chevron);
+                    section.append(link);
+                }
+                results.append(section);
+            }
+        });
+    }
+
     function addMenuButton(group, icon, label, openDialog, key) {
         if (group.querySelector('[data-dopame-tool="' + key + '"]')) return;
         const button = node('button', 'dopame-library-tools-menu-button', '');
@@ -416,12 +644,16 @@ export function installJellyfinLibraryTools(document, windowObject, fs, createTo
             }
             addMenuButton(group, 'schedule', words('picker'), showPicker, 'watch-time');
             addMenuButton(group, 'file_download', words('export'), showExporter, 'library-export');
+            addMenuButton(group, 'insights', words('overview'), showOverview, 'library-overview');
+            addMenuButton(group, 'content_copy', words('duplicates'), showDuplicateFinder, 'duplicate-review');
         }
 
         const menu = document.querySelector('.mainDrawer .customMenuOptions');
         if (menu) {
             addMenuButton(menu, 'schedule', words('picker'), showPicker, 'watch-time');
             addMenuButton(menu, 'file_download', words('export'), showExporter, 'library-export');
+            addMenuButton(menu, 'insights', words('overview'), showOverview, 'library-overview');
+            addMenuButton(menu, 'content_copy', words('duplicates'), showDuplicateFinder, 'duplicate-review');
         }
     }
 

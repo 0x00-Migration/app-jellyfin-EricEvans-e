@@ -23,7 +23,7 @@ export function createLibraryTools({ origin, client, fetch: fetchRequest, fs, pa
             library.CollectionType === 'movies' && typeof library.Id === 'string' && typeof library.Name === 'string');
     }
 
-    async function* itemPages(libraryId) {
+    async function* itemPages(libraryId, { fields = 'MediaStreams' } = {}) {
         if (typeof libraryId !== 'string' || !libraryId) throw new Error('请选择有效的电影媒体库。');
         let startIndex = 0;
         while (true) {
@@ -31,7 +31,7 @@ export function createLibraryTools({ origin, client, fetch: fetchRequest, fs, pa
                 parentId: libraryId,
                 recursive: true,
                 includeItemTypes: 'Movie',
-                fields: 'MediaStreams',
+                ...(fields ? { fields } : {}),
                 enableUserData: true,
                 sortBy: 'SortName',
                 startIndex,
@@ -78,6 +78,128 @@ export function createLibraryTools({ origin, client, fetch: fetchRequest, fs, pa
             ];
             return cells.map(csvCell).join(',') + '\r\n';
         }).join('');
+    }
+
+    async function summarizeMovies(pages) {
+        let total = 0;
+        let watched = 0;
+        let runtimeTicks = 0;
+        let runtimeKnown = 0;
+        const decades = new Map();
+        const video = new Map();
+        const audio = new Map();
+
+        function countStream(map, items, type) {
+            const codecs = new Set(items.filter((stream) => stream.Type === type && stream.Codec)
+                .map((stream) => stream.Codec.toLowerCase()));
+            for (const codec of codecs) map.set(codec, (map.get(codec) || 0) + 1);
+            if (!codecs.size) map.set(null, (map.get(null) || 0) + 1);
+        }
+
+        for await (const page of pages) {
+            for (const item of page) {
+                total++;
+                if (item.UserData?.Played === true) watched++;
+                const ticks = item.RunTimeTicks;
+                if (Number.isFinite(ticks) && ticks > 0) {
+                    runtimeTicks += ticks;
+                    runtimeKnown++;
+                }
+                const year = item.ProductionYear;
+                const decade = Number.isInteger(year) && year > 0 ? Math.floor(year / 10) * 10 : null;
+                decades.set(decade, (decades.get(decade) || 0) + 1);
+                const streams = item.MediaStreams || [];
+                countStream(video, streams, 'Video');
+                countStream(audio, streams, 'Audio');
+            }
+        }
+
+        function rankedCounts(counts) {
+            return [...counts].filter(([codec]) => codec !== null)
+                .sort(([first, firstCount], [second, secondCount]) => secondCount - firstCount || first.localeCompare(second))
+                .concat(counts.has(null) ? [[null, counts.get(null)]] : []);
+        }
+
+        return {
+            total, watched, unwatched: total - watched, runtimeTicks, runtimeKnown,
+            decades: [...decades].sort(([first], [second]) => (first ?? Infinity) - (second ?? Infinity)),
+            video: rankedCounts(video), audio: rankedCounts(audio),
+        };
+    }
+
+    async function findDuplicateMovies(pages) {
+        const movies = new Map();
+        for await (const page of pages) {
+            for (const item of page) if (typeof item.Id === 'string' && item.Id) movies.set(item.Id, item);
+        }
+
+        const items = [...movies.values()];
+        const parent = items.map((_, index) => index);
+        const providerBuckets = new Map();
+        const titleBuckets = new Map();
+        const withProviderId = new Set();
+
+        function root(index) {
+            while (parent[index] !== index) {
+                parent[index] = parent[parent[index]];
+                index = parent[index];
+            }
+            return index;
+        }
+
+        items.forEach((item, index) => {
+            for (const [name, value] of Object.entries(item.ProviderIds || {})) {
+                if (typeof value !== 'string' || !value.trim()) continue;
+                let provider = name.toLowerCase();
+                if (provider === 'moviedb') provider = 'tmdb';
+                const id = value.trim().toLowerCase();
+                if (!['imdb', 'tmdb', 'tvdb'].includes(provider) || id === '0') continue;
+                const key = JSON.stringify([provider, id]);
+                const bucket = providerBuckets.get(key) || { provider, indices: new Set() };
+                bucket.indices.add(index);
+                providerBuckets.set(key, bucket);
+                withProviderId.add(index);
+            }
+            const title = String(item.Name || '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+            if (title && Number.isInteger(item.ProductionYear) && item.ProductionYear > 0) {
+                const key = JSON.stringify([title, item.ProductionYear]);
+                const bucket = titleBuckets.get(key) || [];
+                bucket.push(index);
+                titleBuckets.set(key, bucket);
+            }
+        });
+
+        const sharedIds = [...providerBuckets.values()].filter(({ indices }) => indices.size > 1);
+        for (const { indices } of sharedIds) {
+            const first = root(indices.values().next().value);
+            for (const index of indices) parent[root(index)] = first;
+        }
+
+        function sortMovies(indices) {
+            return Array.from(indices, (index) => items[index]).sort((first, second) =>
+                (first.Name || '').localeCompare(second.Name || '') || (first.ProductionYear || 0) - (second.ProductionYear || 0));
+        }
+
+        const providerGroups = new Map();
+        for (const { provider, indices } of sharedIds) {
+            const key = root(indices.values().next().value);
+            const group = providerGroups.get(key) || { indices: new Set(), providers: new Set() };
+            group.providers.add(provider);
+            for (const index of indices) group.indices.add(index);
+            providerGroups.set(key, group);
+        }
+
+        const bySizeThenTitle = (first, second) => second.items.length - first.items.length
+            || (first.items[0].Name || '').localeCompare(second.items[0].Name || '');
+        const matchedIds = [...providerGroups.values()].map(({ indices, providers }) => ({
+            type: 'provider', providers: [...providers].sort(), items: sortMovies(indices),
+        })).sort(bySizeThenTitle);
+        const matchedTitles = [...titleBuckets.values()].filter((indices) => {
+            const known = indices.filter((index) => withProviderId.has(index));
+            return indices.length > 1 && known.length < indices.length && new Set(known.map(root)).size < 2;
+        })
+            .map((indices) => ({ type: 'title', providers: [], items: sortMovies(indices) })).sort(bySizeThenTitle);
+        return [...matchedIds, ...matchedTitles];
     }
 
     async function saveCsv(libraryName, pages, words = {}) {
@@ -128,5 +250,5 @@ export function createLibraryTools({ origin, client, fetch: fetchRequest, fs, pa
         }
     }
 
-    return { getLibraries, itemPages, pickMovies, csvRows, saveCsv };
+    return { getLibraries, itemPages, pickMovies, summarizeMovies, findDuplicateMovies, csvRows, saveCsv };
 }

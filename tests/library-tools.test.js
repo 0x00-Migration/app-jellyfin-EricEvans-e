@@ -45,6 +45,12 @@ test('requests paginated items scoped to the current account and library', async
     assert.deepEqual(items.map(({ Id }) => Id), ['first', 'watched', 'second', 'third']);
     assert.deepEqual(calls.slice(1).map(({ searchParams }) => searchParams.get('startIndex')), ['0', '2']);
     assert.deepEqual(tools.pickMovies(items, 60, true).map(({ Id }) => Id), ['third', 'second', 'first']);
+    const providerPages = tools.itemPages('allowed', { fields: 'ProviderIds' });
+    await providerPages.next();
+    assert.equal(calls.at(-1).searchParams.get('userId'), 'viewer');
+    assert.equal(calls.at(-1).searchParams.get('parentId'), 'allowed');
+    assert.equal(calls.at(-1).searchParams.get('fields'), 'ProviderIds');
+    await providerPages.return();
 });
 
 test('quotes CSV cells and stores formula-like metadata as text', () => {
@@ -90,6 +96,59 @@ test('saves a new UTF-8 CSV with a BOM and numbers duplicate names', async () =>
     assert.deepEqual([...csv.subarray(0, 3)], [239, 187, 191]);
     assert.match(csv.toString('utf8'), /"片名","类型","年份"/);
     assert.match(csv.toString('utf8'), /"中文片名"/);
+});
+
+test('summarizes watch status, known runtime, decades and distinct codecs per movie across pages', async () => {
+    const tools = createLibraryTools({});
+    const pages = (async function* () {
+        yield [{ ...movie('one', 1, true), ProductionYear: 1995, MediaStreams: [
+            { Type: 'Video', Codec: 'h264' }, { Type: 'Video', Codec: 'H264' },
+            { Type: 'Audio', Codec: 'aac' }, { Type: 'Audio', Codec: 'ac3' }, { Type: 'Subtitle', Codec: 'srt' },
+        ] }];
+        yield [{ ...movie('two', 2), ProductionYear: 1999, MediaStreams: [
+            { Type: 'Video', Codec: 'h264' }, { Type: 'Audio', Codec: 'aac' },
+        ] }, movie('three', 0)];
+    })();
+    assert.deepEqual(await tools.summarizeMovies(pages), {
+        total: 3, watched: 1, unwatched: 2, runtimeTicks: ticks(3), runtimeKnown: 2,
+        decades: [[1990, 2], [null, 1]], video: [['h264', 2], [null, 1]],
+        audio: [['aac', 2], ['ac3', 1], [null, 1]],
+    });
+});
+
+test('groups separate film entries by shared provider IDs and labels title-and-year candidates separately', async () => {
+    const titled = (id, name, year, providerIds) => ({ ...movie(id, 1), Name: name, ProductionYear: year, ProviderIds: providerIds });
+    const a = titled('a', 'First title', 2001, { Tmdb: '100', Imdb: 'tt0000100' });
+    const b = titled('b', 'Different edition', 2001, { tmdb: '100', IMDB: 'TT0000100' });
+    const c = titled('c', '  同名　影片 ', 2010, { Tmdb: '200' });
+    const d = titled('d', '同名 影片', 2010);
+    const pages = (async function* () {
+        yield [a, c, titled('e', 'Shared title', 2015, { Tmdb: '300' }), titled('f', 'Yearless')];
+        yield [b, d, a, titled('g', 'Shared title', 2015, { Tmdb: '400' }), titled('h', 'Yearless')];
+    })();
+    const groups = await createLibraryTools({}).findDuplicateMovies(pages);
+    assert.deepEqual(groups.map(({ type, items }) => ({ type, ids: items.map(({ Id }) => Id).sort() })), [
+        { type: 'provider', ids: ['a', 'b'] }, { type: 'title', ids: ['c', 'd'] },
+    ]);
+    assert.deepEqual(groups[0].providers, ['imdb', 'tmdb']);
+});
+
+test('leaves ambiguous same-title films with conflicting provider IDs out of the fallback', async () => {
+    const movies = [
+        { Id: 'one', Name: 'Same title', ProductionYear: 2018, ProviderIds: { Tmdb: '1' } },
+        { Id: 'two', Name: 'Same title', ProductionYear: 2018, ProviderIds: { Tmdb: '2' } },
+        { Id: 'no-id', Name: 'Same title', ProductionYear: 2018 },
+    ];
+    assert.deepEqual(await createLibraryTools({}).findDuplicateMovies([movies]), []);
+});
+
+test('does not repeat provider-confirmed movies as a separate title-only group', async () => {
+    const movies = [
+        { Id: 'one', Name: 'Same film', ProductionYear: 2018, ProviderIds: { Tmdb: '1' } },
+        { Id: 'two', Name: 'Alternative title', ProductionYear: 2018, ProviderIds: { Tmdb: '1' } },
+    ];
+    const groups = await createLibraryTools({}).findDuplicateMovies([movies]);
+    assert.deepEqual(groups.map(({ type }) => type), ['provider']);
 });
 
 test('aborts the file when a later library page fails', async () => {
