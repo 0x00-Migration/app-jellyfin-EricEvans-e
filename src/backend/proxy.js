@@ -27,6 +27,9 @@ const downloadChunks = new Set([
     '/web/23717.861e86e2284855c24725.chunk.js',
     '/web/itemDetails.7f3acdf2f17231b2e891.chunk.js',
 ]);
+const videoTemplate = '/web/playback-video-index-html.abb07b3cc445e060d9d2.chunk.js';
+const videoController = '/web/playback-video.cef7bb9285428e16489d.chunk.js';
+const playerBackButton = '<button type="button" is="paper-icon-button-light" class="dopame-player-back autoSize" title="${ButtonBack}" aria-label="${ButtonBack}"><span class="xlargePaperIconButton material-icons arrow_back" aria-hidden="true"></span></button>';
 
 const hopHeaders = [
     'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
@@ -118,7 +121,10 @@ export function createProxy(target, { isReady = () => true } = {}) {
         const webDocument = req.method === 'GET' && webEntry;
         const setupFinish = req.method === 'GET' && url.pathname === setupFinishScript;
         const downloadChunk = req.method === 'GET' && downloadChunks.has(url.pathname);
-        if (webDocument || setupFinish || downloadChunk) {
+        const playerTemplate = req.method === 'GET' && url.pathname === videoTemplate;
+        const playerController = req.method === 'GET' && url.pathname === videoController;
+        const patchedChunk = setupFinish || downloadChunk || playerTemplate || playerController;
+        if (webDocument || patchedChunk) {
             headers['accept-encoding'] = 'identity';
             delete headers['if-none-match'];
             delete headers['if-modified-since'];
@@ -153,16 +159,24 @@ export function createProxy(target, { isReady = () => true } = {}) {
         }, async (reply) => {
             reply.on('error', () => res.destroy());
             const responseHeaders = endToEndHeaders(reply.headers);
-            if (reply.statusCode === 200 && (setupFinish || downloadChunk || (webDocument && responseHeaders['content-type']?.startsWith('text/html')))) {
+            if (reply.statusCode === 200 && (patchedChunk || (webDocument && responseHeaders['content-type']?.startsWith('text/html')))) {
                 try {
                     const chunks = [];
                     for await (const chunk of reply) chunks.push(chunk);
                     const content = Buffer.concat(chunks).toString('utf8');
-                    const patched = setupFinish
-                        ? content.replace('window.location.href=""', 'window.location.replace("/web/index.html?dopameSetup=complete#/home")')
-                        : downloadChunk
-                            ? content.replace(/\b([a-z]\.A\.downloadFiles\(e\)\|\|)/, 'window.dopameDownloadMedia?.(e)||$1')
-                            : content.replace(/<head(?:\s[^>]*)?>/i, (head) => head + compatibilityTags);
+                    let patched;
+                    if (setupFinish) {
+                        patched = content.replace('window.location.href=""', 'window.location.replace("/web/index.html?dopameSetup=complete#/home")');
+                    } else if (downloadChunk) {
+                        patched = content.replace(/\b([a-z]\.A\.downloadFiles\(e\)\|\|)/, 'window.dopameDownloadMedia?.(e)||$1');
+                    } else if (playerTemplate) {
+                        patched = content.replace(/<button[^>]+class="btnFullscreen\b[^>]*>[\s\S]*?<\/button>/, (button) => button + ' ' + playerBackButton);
+                    } else if (playerController) {
+                        patched = content.replace('e.querySelector(".btnPause").addEventListener("click",',
+                            'e.querySelector(".dopame-player-back")?.addEventListener("click",()=>H.appRouter.back()),e.querySelector(".btnPause").addEventListener("click",');
+                    } else {
+                        patched = content.replace(/<head(?:\s[^>]*)?>/i, (head) => head + compatibilityTags);
+                    }
                     delete responseHeaders.etag;
                     responseHeaders['content-length'] = Buffer.byteLength(patched);
                     responseHeaders['cache-control'] = 'no-cache';

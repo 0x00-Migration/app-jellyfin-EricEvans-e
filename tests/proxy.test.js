@@ -62,6 +62,31 @@ test('injects both library tools into the Jellyfin page', async (t) => {
     assert.match(script, /library-export/);
     new Function(script);
 });
+test('adds Back to the right end of the bottom video controls and uses Jellyfin navigation', async (t) => {
+    const template = '<div class="videoOsdBottom"><div class="buttons"><button class="btnFullscreen hide autoSize">Full</button> </div></div>';
+    const controller = 'e.querySelector(".btnPause").addEventListener("click",(function(){y.f.playPause(j)}))';
+    const upstream = createServer((req, res) => {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.end(req.url.includes('index-html') ? template : controller);
+    }).listen(0, '127.0.0.1');
+    t.after(() => upstream.close());
+    await once(upstream, 'listening');
+    const proxy = createProxy({ hostname: '127.0.0.1', port: upstream.address().port }).listen(0, '127.0.0.1');
+    t.after(() => proxy.close());
+    await once(proxy, 'listening');
+    const origin = 'http://127.0.0.1:' + proxy.address().port;
+
+    const html = await (await fetch(origin + '/web/playback-video-index-html.abb07b3cc445e060d9d2.chunk.js')).text();
+    assert.match(html, /class="videoOsdBottom"[^]*<button[^>]*class="btnFullscreen hide autoSize"[^>]*>Full<\/button> <button[^>]*class="dopame-player-back autoSize"[^>]*aria-label="\$\{ButtonBack\}"/);
+    const js = await (await fetch(origin + '/web/playback-video.cef7bb9285428e16489d.chunk.js')).text();
+    const buttons = {};
+    let navigatedBack = false;
+    const page = { querySelector(selector) { return { addEventListener(type, handler) { buttons[selector] = handler; } }; } };
+    new Function('e', 'H', js)(page, { appRouter: { back() { navigatedBack = true; } } });
+    buttons['.dopame-player-back']();
+    assert.equal(navigatedBack, true);
+});
+
 test('keeps the setup completion navigation explicit in the Dopame window', async (t) => {
     const upstream = createServer((req, res) => {
         res.writeHead(200, { 'content-type': 'text/javascript' });
