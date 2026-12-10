@@ -42,7 +42,7 @@ function run(tool, args, cwd) {
     if (result.status !== 0) throw new Error(`${tool} exited with ${result.status ?? result.signal}`);
 }
 
-async function getArchive({ url, hash, name = basename(url), fallback }) {
+async function getArchive({ url, hash, name = basename(url), mirrors = [] }) {
     const archive = join(cache, name);
     try {
         await verify(archive, hash);
@@ -52,11 +52,14 @@ async function getArchive({ url, hash, name = basename(url), fallback }) {
         const partial = join(download, name);
         try {
             const flags = ['--fail', '--silent', '--show-error', '--location', '--retry', '2', '--connect-timeout', '15', '--max-time', '180', '--output', partial];
-            try {
-                run('curl', [...flags, url]);
-            } catch (error) {
-                if (!fallback) throw error;
-                run('curl', [...flags, fallback]);
+            const sources = [url, ...mirrors];
+            for (const [index, source] of sources.entries()) {
+                try {
+                    run('curl', [...flags, source]);
+                    break;
+                } catch (error) {
+                    if (index === sources.length - 1) throw new Error(`Could not download ${name} from ${source}`, { cause: error });
+                }
             }
             await verify(partial, hash);
             await rename(partial, archive);
@@ -101,7 +104,10 @@ async function installLinuxLibraries(destination) {
         try {
             const archive = await getArchive({
                 url: 'https://archive.ubuntu.com/ubuntu/' + path,
-                fallback: 'https://security.ubuntu.com/ubuntu/' + path,
+                mirrors: [
+                    'https://security.ubuntu.com/ubuntu/' + path,
+                    'https://launchpad.net/ubuntu/+archive/primary/+files/' + basename(path),
+                ],
                 hash,
             });
             run('dpkg-deb', ['-x', archive, source]);
