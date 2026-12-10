@@ -24,7 +24,7 @@ acdev build
 acdev install .acde
 ```
 
-运行时准备脚本按固定版本与 SHA-256 校验 Jellyfin 发行版、对应源码、FFmpeg、Playback Reporting 和 Linux 运行库。脚本对 v12.4 源码应用 `scripts/jellyfin-12.4-dopame.patch`，替换 Linux 发行版中的直播电视和插件管理程序集。可以用 `JELLYFIN_ARCHIVE_CACHE` 指向已下载归档的目录。安装包自带 .NET 运行时、Linux 加载器以及 FFmpeg、FFprobe 所需的库。构建完成后从 Dopame 应用列表启动 Jellyfin。若 1205 镜像的应用列表尚未显示 Jellyfin，重新登录桌面后打开。使用预构建包时先解压，再用 `acdev install <解压目录>` 安装，并保留解压目录。 [Linux 运行库来源](scripts/jellyfin-linux-libraries.json)
+运行时准备脚本按固定版本与 SHA-256 校验 Jellyfin 发行版、对应源码、FFmpeg、Playback Reporting 和 Linux 运行库。脚本对 v12.4 源码应用 `scripts/jellyfin-12.4-dopame.patch`，替换 Linux 发行版中的直播电视和插件管理程序集。可以用 `JELLYFIN_ARCHIVE_CACHE` 指向已下载归档的目录。安装包自带 .NET 运行时、Linux 加载器以及 FFmpeg、FFprobe 所需的库。构建完成后从 Dopame 应用列表启动 Jellyfin。使用预构建包时先解压，再用 `acdev install <解压目录>` 安装，并保留解压目录。 [Linux 运行库来源](scripts/jellyfin-linux-libraries.json)
 
 ## Dopame 适配
 
@@ -32,7 +32,7 @@ acdev install .acde
 
 界面沿用 Jellyfin Web 的主题、页面和组件。Dopame 兼容层修正背景遮挡、向导排版、图标、初始化后的导航和数值表单的保存。表单可用鼠标拖选并替换文字，详情标题等页面文字也可拖选。
 
-Dopame 的播放器使用兼容媒体的 Direct Play，例如 H.264 视频加 AAC 音频的 MP4。已在 dopameos-20261209-1-x86_64.qcow2 上验证直放和鼠标拖动。此前的 1205 重发镜像上，应用运行时无法找到 GStreamer 的 qtdemux。应用关闭 HLS 与需要客户端转码播放的请求。随包 FFmpeg 和 FFprobe 供 Jellyfin 扫描和分析媒体。 [运行时问题记录](https://github.com/0x00-Community/acdev/issues/100)
+Dopame 的播放器使用兼容媒体的 Direct Play，例如 H.264 视频加 AAC 音频的 MP4。已在 `dopameos-20261209-1-x86_64.qcow2` 上验证直放和鼠标拖动。应用关闭 HLS 与需要客户端转码播放的请求。随包 FFmpeg 和 FFprobe 供 Jellyfin 扫描和分析媒体。
 
 Jellyfin 的下载菜单会将媒体字节流写入用户的 Dopame「下载」目录，并显示保存成功或失败状态。重复下载时自动使用新文件名，不覆盖已有文件。
 
@@ -62,9 +62,9 @@ Jellyfin 的下载菜单会将媒体字节流写入用户的 Dopame「下载」�
 
 验证方法：在同一电影库准备并扫描四条独立记录，分别为一对片名不同却有相同 TMDB ID 的影片，以及一对同名同年但没有外部 ID 的影片。前者应显示「外部影片 ID 一致」，后者应显示「片名和年份相同 · 请人工核对」。再添加两部同名同年但 TMDB ID 不同的影片，确认它们未被同名规则合并。按文件名区分同名候选项并核对详情页，切换到无重复的库确认出现空结果提示。
 
-直播频道可直放允许 `http://acde.local` 跨域读取的兼容 MP4 节目源。对于已识别为 H.264/AAC 且进入 FFmpeg 录制路径的节目，Jellyfin 保存为可直放的 MP4，录像结束后可从「录制」中打开。原有 TS 录像仍受 1205 播放器的格式限制。
+直播频道可直放允许 `http://acde.local` 跨域读取的兼容 MP4 节目源。对于已识别为 H.264/AAC 且进入 FFmpeg 录制路径的节目，Jellyfin 保存为可直放的 MP4，录像结束后可从「录制」中打开。
 
-在「控制台 → 插件 → 可用」可安装 Playback Reporting。默认官方目录不可达时，Jellyfin 会读取随包目录，插件仍由服务器的正常安装流程校验和加载。其余外部插件依赖各自仓库的网络可达性。Dopame 1205 的 Jellyfin 窗口暂缺 Google Cast 支持。
+在「控制台 → 插件 → 可用」可安装 Playback Reporting。默认官方目录不可达时，Jellyfin 会读取随包目录，插件仍由服务器的正常安装流程校验和加载。其余外部插件依赖各自仓库的网络可达性。
 
 ## 核心功能怎么验
 
